@@ -1,47 +1,105 @@
 # Watermarker-Air
 
-This plugin is developed based on the Sigil plugin mechanism. It can batch-add watermarks to images in EPUB ebooks and supports excluding images that do not require watermarks via blacklist rules. The plugin provides a graphical configuration interface, allowing users to customize blacklist rules and perform secondary confirmation on files to be processed.
+**Watermarker-Air** is a high-performance, transaction-safe Sigil plugin for batch-watermarking images inside EPUB e-books. It supports context-aware blacklist filtering, a built-in visual configuration editor, an optional two-stage confirmation workflow, cross-format conversion with full reference synchronization, color management, animation protection, and high bit-depth downsampling warnings.
 
-## 🌟 Core Features
+## 🌟 Key Features
 
-- **Multi-format Compatibility**: Supports reading and processing JPG, JPEG, PNG, and WebP image formats.
-- **Vector and Bitmap Watermark Sources**: Supports not only standard raster images as watermarks but also parses SVG files (rendered into high-quality graphic buffers via the underlying `resvg-py` library).
-- **Contextual Smart Filtering**: Features a robust blacklist defense mechanism. By inheriting from `HTMLParser` to track the tag stack, the plugin can automatically skip specific HTML files (like `cover.xhtml`), specific image names, containers with specific CSS class names (like `no-watermark`), and images within specific HTML tags.
-- **Two-Phase Graphical User Interface (GUI)**:
-  - **Chapter Selector**: Phase 1 automatically lists all internal HTML files and intelligently pre-selects the chapters you are currently editing in the Sigil main interface.
-  - **Image Secondary Confirmation**: Provides an optional secondary confirmation. When enabled, the system scans the selected chapters and visually displays all matched images in Phase 2, allowing for precise single-image exclusion.
-- **Multi-threading Acceleration**: Utilizes `ThreadPoolExecutor` under the hood to build a concurrent task pool, with 4 rendering threads enabled by default, significantly reducing processing time for EPUB projects with a massive number of images.
-- **Size Optimization and Quantization**: Built-in smart compression strategy. When a specific output quality is specified, it automatically calls the `imagequant` library to perform color quantization compression on PNG images, effectively preventing ebook bloat caused by adding watermarks.
+- **Multi-Format Support & Cross-Format Conversion**: Reads and processes `JPG`, `JPEG`, `PNG`, and `WebP` images. Output can preserve the original format (`keep`) or convert uniformly to `jpeg`, `png`, or `webp`.
+- **Fail-Closed Transaction Safety & Full Reference Sync**:
+  - All processed images are staged in a temporary directory and committed atomically only after the entire batch succeeds. Any error or mid-run cancellation discards changes so the source EPUB is never left half-modified.
+  - Cross-format conversions run strict preflight checks, migrate EPUB 3 Manifest attributes (`properties`, `fallback`, `media-overlay` with cycle detection), update OPF cover metadata, and rewrite references across all XHTML, SVG (including `<svg:image xlink:href>`), `srcset`, inline `style`, `<style>`, and external CSS `url(...)` declarations using a lexer-grade parser (leaving comments and normal string literals untouched).
+- **Raster & SVG Vector Watermarks**: Supports standard raster images (PNG/WebP/JPG) as well as SVG vector watermarks rendered on demand via `resvg-py` (automatically re-rasterizing at exact target width for high-resolution illustrations when percentage sizing exceeds the initial raster width).
+- **Production Image Quality & High Bit-Depth Warnings**:
+  - **High Bit-Depth Detection & Safe Downsampling**: Detects 16-bit PNGs (IHDR), 12-bit JPEGs (SOF), high bit-depth TIFFs, and Pillow `I;16*`/`I`/`F` modes. Linearly scales 16-bit grayscale and 32-bit images down to 8-bit (preserving `tRNS` transparency) instead of clipping to white. When high bit-depth images are processed, the completion dialog elevates to a warning dialog with a dedicated `⚠️` downsampling notice and lists affected files in the Sigil console report.
+  - **EXIF Orientation & ICC Color Management**: Applies pixel-level EXIF orientation transposition (with a zero-copy fast path when orientation is `1`/absent) and resets the Orientation tag to `1`. Preserves matching RGB ICC profiles, converts CMYK/Gray/LAB ICC profiles to sRGB via thread-local cached LittleCMS transforms, and safely strips mismatched or corrupted ICC profiles with explicit warnings.
+  - **Animated Image Protection**: Automatically detects and skips multi-frame GIF, APNG, and animated WebP files to prevent frame loss.
+- **Context-Aware Blacklist Filtering**: Uses a lightweight `HTMLParser` stack tracker (supporting namespaced tags like `<svg:image>`) to exclude images by HTML chapter filename (`exclude_html`), image filename (`exclude_images`), ancestor/element CSS class (`exclude_classes`), or HTML tag (`exclude_tags`).
+- **Two-Stage GUI & Visual Config Editor**:
+  - **Stage 1 (Chapter Selection)**: Lists all spine HTML chapters (all selected by default, supporting `Ctrl`/`Shift` multi-select and `Ctrl+A`/`Cmd+A`), with an integrated visual configuration editor that validates and hot-reloads settings without restarting Sigil.
+  - **Stage 2 (Optional Image Confirmation)**: When enabled, displays every image that passed blacklist filtering so you can include or exclude individual files before processing.
+- **High-Throughput Concurrent Pipeline**: Powered by `ThreadPoolExecutor` (1–32 threads, default `4`) with memory backpressure driven by zero-decode binary header probing, LRU scaled-watermark caching, thread-local CMS transform caching, and fast pruning for text-only chapters and non-`url()` HTML/CSS nodes.
+- **Smart PNG Compression**: When outputting PNGs with `quality < 100`, automatically uses the optional `imagequant` library for high-quality lossy quantization, falling back gracefully to Pillow lossless PNG compression if unavailable.
 
-## 📦 Environment Dependencies
+## 📦 Dependencies
 
-Before running this plugin, ensure that the following third-party dependencies are installed in your external Python environment for Sigil or within the plugin's bundled `vendor` directory:
+- **Required Core Dependency**:
+  - `Pillow >= 8.0.0` (with JPEG and PNG/zlib codec support)
+- **Optional On-Demand Dependencies** (not required upfront; if needed and missing, the plugin opens a guided dialog with a one-click copyable install command):
+  - `resvg-py`: Only required when using an `.svg` watermark.
+  - `imagequant`: Only used for lossy PNG quantization when `quality < 100`; automatically falls back to standard Pillow lossless PNG compression if absent.
 
-- `Pillow` (Core image processing engine)
-- `pyyaml` (Configuration file parsing)
-- `resvg-py` (SVG vector file rasterization rendering)
-- `imagequant` (Advanced lossy compression optimization for PNG)
-- `cffi` (Provides a C foreign function interface for Python)
+> If a dependency is not installed in Sigil's Python environment, you can install it directly into the plugin's `vendor/` directory:
+> ```bash
+> "<Sigil Python Path>" -m pip install Pillow --target="<Plugin Dir>/vendor"
+> ```
 
-## 🚀 Installation Guide
+## 🚀 Installation
 
-1. In Sigil, go to the menu bar `Plugins` → `Manage Plugins` to add the plugin.
-2. After successful installation, the plugin is located in Sigil's official plugin directory. For Windows systems, the default path is usually `…\sigil-ebook\sigil\plugins`.
-3. Restart Sigil, and you will see and be able to execute this tool from the `Plugins` menu at the top.
+1. Open Sigil and go to `Plugins` → `Manage Plugins` → `Add Plugin`, then select the plugin `.zip` package.
+2. Sigil installs plugins into its official plugin folder (on Windows, typically `%LOCALAPPDATA%\sigil-ebook\sigil\plugins`).
+3. Launch **Watermarker-Air** from `Plugins` → `Edit` in the menu bar.
 
-## ⚙️ Configuration Instructions
+## ⚙️ Configuration
 
-Upon first initialization, if no configuration is detected, the plugin automatically generates a default `watermarker_config.yaml` file in the current directory. You can freely customize the following parameters according to your project needs:
+Settings are stored as JSON in Sigil's official `plugins_prefs/<plugin_name>/<plugin_name>.json` path (auto-generated on first run). You can edit all options directly through the built-in **Config Editor** dialog in the plugin window, or open the JSON file externally.
 
-- **Watermark Attributes**: Configure `image_filename` to set the watermark source file; use `width` to set the watermark size (supports fixed pixels or a percentage relative to the original image); adjust `opacity` to set the transparency blend level; and configure `rotation` to change the watermark's tilt angle.
-- **Positioning Margins**: Through the `margins` parameters for the X and Y axes (also supporting pixels or percentages), you can precisely anchor the watermark to any corner of the image.
-- **Quality Control**: Control the output rendering quality with a value between `0` and `100`.
-- **Filter Rule List**: Declare specific CSS class names or file identifiers in the configuration file that you wish to globally skip during processing.
+### Default Configuration
 
-## 💡 Usage Workflow
+```json
+{
+  "threads": 4,
+  "filter": {
+    "exclude_html": ["cover.xhtml", "nav.xhtml"],
+    "exclude_images": ["logo.png"],
+    "exclude_classes": ["no-watermark"],
+    "exclude_tags": ["p"]
+  },
+  "process": {
+    "target_formats": ["jpg", "jpeg", "png", "webp"],
+    "output_format": "keep",
+    "quality": 95
+  },
+  "watermark": {
+    "image_filename": "watermark.png",
+    "width": {
+      "unit_is_px_or_percent": "percent",
+      "width_value": 10
+    },
+    "x_margin": {
+      "begin_from_left_or_right": "right",
+      "unit_is_px_or_percent": "percent",
+      "margin_value": 5
+    },
+    "y_margin": {
+      "begin_from_top_or_bottom": "bottom",
+      "unit_is_px_or_percent": "percent",
+      "margin_value": 5
+    },
+    "opacity": 0.5,
+    "rotation": 0
+  }
+}
+```
 
-1. Open the EPUB ebook you want to process in Sigil.
-2. Find the `Plugins` menu and launch the **Watermarker-Air** plugin.
-3. In the pop-up Phase 1 GUI window, check the chapters where you need to batch inject watermarks.
-4. If you checked "Secondary Confirmation", review and fine-tune the actual list of images to be processed in the subsequent Phase 2 window.
-5. After clicking execute, the plugin will start multi-threaded rendering in the background. Once completed, you can open Sigil's **Plugin Console** to view a detailed execution report, which will list all successfully composited image records as well as skipped image records triggered by filter rules.
+### Key Options
+
+| Option | Allowed Values / Range | Description |
+| :--- | :--- | :--- |
+| `threads` | Integer `1–32` | Number of concurrent worker threads (default `4`) |
+| `filter.*` | Array of strings | Exclude images by chapter filename, image filename, CSS class, or HTML tag |
+| `process.target_formats` | `jpg` / `jpeg` / `png` / `webp` | Source image formats eligible for watermarking |
+| `process.output_format` | `keep` / `jpg` / `jpeg` / `png` / `webp` | `keep` retains original formats; other values trigger transaction-safe conversion and reference rewriting |
+| `process.quality` | Integer `1–100` | Output compression quality (triggers `imagequant` for PNGs when `< 100`) |
+| `watermark.image_filename` | Relative to plugin dir or absolute path | Watermark source image (PNG, SVG, WebP, JPG, or JPEG) |
+| `watermark.width` | `percent` (`1–100`) or `px` (`1–10000`) | Watermark width (aspect ratio preserved) |
+| `watermark.x_margin` / `y_margin` | `left`/`right`, `top`/`bottom`; `percent` or `px` | Corner anchor and horizontal/vertical margin |
+| `watermark.opacity` | Float `0.0–1.0` | Watermark opacity |
+| `watermark.rotation` | Float `-360.0–360.0` | Counter-clockwise rotation angle in degrees |
+
+## 💡 Usage
+
+1. Open your EPUB in Sigil and launch **Watermarker-Air** from the `Plugins` menu.
+2. Click **Open Config** (bottom-left) to select your watermark image, output format, and blacklist rules, then save to hot-reload immediately.
+3. Select the HTML chapters to scan (all selected by default). Check **Image Secondary Confirmation** if you want to review individual matched images before processing.
+4. Click **Scan & Process** (or confirm your final image selection in Stage 2).
+5. When finished, the summary dialog reports processed counts, skipped files, cross-format sync stats, skipped animations, ICC notices, and any high bit-depth downsampling warnings. Full per-file details are printed in Sigil's **Plugin Runner Console**.
