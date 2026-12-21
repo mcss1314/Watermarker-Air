@@ -2,10 +2,10 @@
 <plugin>
 <name>Watermarker-Air</name>
 <type>edit</type>
-<author>明日✿咲葉</author>
+<author>Gemini Pro</author>
 <description>为选中图片添加水印</description>
 <engine>python3.4</engine>
-<version>1.1.5</version>
+<version>1.1.6</version>
 <autostart>true</autostart>
 <autoclose>false</autoclose>
 <oslist>osx,win,unx</oslist>
